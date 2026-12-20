@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JNOS 2.0r Web BBS — Login</title>
+    <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body class="login-page">
+    <main class="login-card">
+        <div class="login-brand">
+            <div class="brand">
+                <span class="status-dot"></span>
+                <h1 id="station-heading" class="login-title">JNOS 2.0r Web BBS</h1>
+            </div>
+            <select id="theme-select" class="select select-compact" aria-label="Color Theme">
+                <option value="dark">Modern Dark</option>
+                <option value="phosphor">Phosphor Green</option>
+                <option value="amber">Amber CRT</option>
+            </select>
+        </div>
+
+        <p class="login-subtitle">
+            Sign in with your amateur radio callsign and JNOS <span class="mono">ftpusers</span> mailbox password.
+            No Telnet client required.
+        </p>
+
+        <div id="login-error" class="login-error hidden" role="alert"></div>
+
+        <form id="login-form" class="login-form" method="POST" action="/login">
+            <div class="form-field">
+                <label for="callsign">Callsign</label>
+                <input
+                    id="callsign"
+                    name="callsign"
+                    type="text"
+                    class="input mono"
+                    placeholder="e.g. K1YMI"
+                    autocomplete="username"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    required
+                    autofocus
+                />
+            </div>
+
+            <div class="form-field">
+                <label for="password">JNOS Password</label>
+                <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    class="input"
+                    autocomplete="current-password"
+                    required
+                />
+            </div>
+
+            <button id="btn-submit" type="submit" class="btn btn-primary btn-block">
+                Connect to JNOS Mailbox
+            </button>
+        </form>
+
+        <div class="login-footer">
+            Credentials are verified directly against your live JNOS 2.0r mailbox session
+            (zero duplicate user database). Logging out sends <span class="mono">B</span> to preserve
+            <span class="mono">users.dat</span> read pointers.
+        </div>
+    </main>
+
+    <script src="/js/login.js"></script>
+</body>
+</html>
