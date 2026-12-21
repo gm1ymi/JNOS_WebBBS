@@ -165,23 +165,8 @@ Choose `/opt/JNOS_WebBBS` (standard for system services) or a folder in your hom
 ```bash
 sudo mkdir -p /opt/JNOS_WebBBS
 sudo chown "$USER":"$USER" /opt/JNOS_WebBBS
-cd /opt
+git clone https://github.com/gm1ymi/JNOS_WebBBS.git /opt/JNOS_WebBBS
 ```
-
-Because `JNOS_WebBBS` is a **private** GitHub repository, Git over HTTPS will not accept your GitHub account password. Use one of these methods:
-
-- **Option A — SSH Deploy Key (recommended for servers):**
-  ```bash
-  ssh-keygen -t ed25519 -C "jnos-web-bbs" -f ~/.ssh/id_jnos_webbbs -N ""
-  cat ~/.ssh/id_jnos_webbbs.pub
-  # Add that public key at: https://github.com/gm1ymi/JNOS_WebBBS/settings/keys
-  GIT_SSH_COMMAND="ssh -i ~/.ssh/id_jnos_webbbs" git clone git@github.com:gm1ymi/JNOS_WebBBS.git /opt/JNOS_WebBBS
-  ```
-- **Option B — HTTPS with a Fine-Grained Personal Access Token:**
-  Create a read-only token for `JNOS_WebBBS` at https://github.com/settings/personal-access-tokens/new, then clone and enter your GitHub username + the token as the password:
-  ```bash
-  git clone https://github.com/gm1ymi/JNOS_WebBBS.git /opt/JNOS_WebBBS
-  ```
 
 ### 5.2 Install Node.js Dependencies
 
@@ -415,8 +400,6 @@ sudo -u jnosbbs npm install
 sudo -u jnosbbs npm test
 sudo systemctl restart jnos-web-bbs
 ```
-
-*(If you cloned with a custom SSH deploy key, prefix `git pull` with `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_jnos_webbbs"` or configure `~/.ssh/config`.)*
 
 ---
 
