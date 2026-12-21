@@ -1,6 +1,6 @@
 # JNOS 2.0r Standalone Web BBS — Complete Installation & Configuration Guide
 
-This guide walks step by step through installing all dependencies (including **Node.js 22 LTS**), verifying **JNOS 2.0r** network/mailbox settings, deploying **JNOS_WebBBS** on your Linux JNOS host (Debian, Ubuntu, or Raspberry Pi OS), setting up `systemd`, and optionally adding an HTTPS reverse proxy.
+This guide walks step by step through installing all dependencies (including **Node.js 22 LTS**), verifying **JNOS 2.0r** network/mailbox settings, deploying **JNOS_WebBBS** on your Linux JNOS host (**Debian / Ubuntu / Raspberry Pi OS** or **Fedora / CentOS Stream / Rocky / AlmaLinux / RHEL**), setting up `systemd`, configuring `ufw` / `firewalld` & SELinux, and optionally adding an HTTPS reverse proxy.
 
 ---
 
@@ -8,13 +8,16 @@ This guide walks step by step through installing all dependencies (including **N
 
 1. [How JNOS Web BBS Works](#1-how-jnos-web-bbs-works)
 2. [Prerequisites & Installing Node.js 22 LTS](#2-prerequisites--installing-nodejs-22-lts)
+   - [2.1 Debian / Ubuntu / Raspberry Pi OS](#21-debian--ubuntu--raspberry-pi-os)
+   - [2.2 Fedora](#22-fedora)
+   - [2.3 CentOS Stream / Rocky / AlmaLinux / RHEL](#23-centos-stream--rocky--almalinux--rhel)
 3. [Verifying JNOS 2.0r Configuration (`autoexec.nos` & `ftpusers`)](#3-verifying-jnos-20r-configuration-autoexecnos--ftpusers)
 4. [Creating a Dedicated Service User (Recommended)](#4-creating-a-dedicated-service-user-recommended)
 5. [Cloning & Installing JNOS_WebBBS](#5-cloning--installing-jnos_webbbs)
 6. [Configuring `.env`](#6-configuring-env)
 7. [Interactive Smoke Test](#7-interactive-smoke-test)
 8. [Setting Up the `systemd` Service](#8-setting-up-the-systemd-service)
-9. [Firewall & Optional HTTPS Reverse Proxy (Nginx / Caddy)](#9-firewall--optional-https-reverse-proxy-nginx--caddy)
+9. [Firewall, SELinux & Optional HTTPS Reverse Proxy (Nginx / Caddy)](#9-firewall-selinux--optional-https-reverse-proxy-nginx--caddy)
 10. [Updating & Maintenance](#10-updating--maintenance)
 11. [Troubleshooting](#11-troubleshooting)
 
@@ -37,27 +40,58 @@ Because it only talks to JNOS over local/TUN TCP, the `JNOS_WebBBS` process does
 ## 2. Prerequisites & Installing Node.js 22 LTS
 
 You need:
-- A Linux host running **JNOS 2.0r** (Debian 11/12/13, Ubuntu 22.04/24.04, Raspberry Pi OS, etc.)
+- A Linux host running **JNOS 2.0r** (**Debian 11/12/13, Ubuntu 22.04/24.04, Raspberry Pi OS**, or **Fedora / CentOS Stream 9+ / Rocky / AlmaLinux / RHEL**)
 - **Node.js 20 or newer** (**Node.js 22 LTS** recommended)
-- `git` (and `curl` for installing Node.js)
+- `git`, `curl`, and `nc` (for quick port checks)
 
-### Install Node.js 22 LTS (Debian / Ubuntu / Raspberry Pi OS)
+### 2.1 Debian / Ubuntu / Raspberry Pi OS
 
-Default distribution repositories often ship outdated Node.js versions. Install Node.js 22 LTS from NodeSource:
+Default Debian/Ubuntu repositories often ship outdated Node.js versions. Install Node.js 22 LTS from NodeSource:
 
 ```bash
 sudo apt update
-sudo apt install -y ca-certificates curl gnupg git
+sudo apt install -y ca-certificates curl gnupg git netcat-openbsd
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
 ```
 
-*(On Arch Linux: `sudo pacman -S nodejs npm git`. On Fedora/RHEL 9+: `sudo dnf install -y nodejs npm git`.)*
+### 2.2 Fedora
 
-Verify the installed versions:
+On modern Fedora releases (Fedora 40+), Node.js 22 LTS is available directly in the standard `dnf` repositories:
 
 ```bash
-node -v    # should print v22.x.x (or >= v20.x.x)
+sudo dnf install -y git curl nmap-ncat nodejs22 npm
+```
+
+*(If your Fedora version provides Node 22 under the default package name, `sudo dnf install -y git curl nmap-ncat nodejs npm` works directly. If `node -v` is older than `v20`, install Node 22 LTS via NodeSource:)*
+
+```bash
+curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash -
+sudo dnf install -y nodejs
+```
+
+### 2.3 CentOS Stream / Rocky / AlmaLinux / RHEL
+
+Install base tools and Node.js 22 LTS using the AppStream module (CentOS Stream 9 / Rocky 9 / AlmaLinux 9 / RHEL 9):
+
+```bash
+sudo dnf install -y ca-certificates curl git nmap-ncat
+sudo dnf module reset -y nodejs
+sudo dnf module enable -y nodejs:22
+sudo dnf install -y nodejs
+```
+
+*(If the `nodejs:22` AppStream module is not available on your CentOS/RHEL release, install Node.js 22 LTS from NodeSource instead:)*
+
+```bash
+curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash -
+sudo dnf install -y nodejs
+```
+
+### 2.4 Verify Installed Versions (All Distros)
+
+```bash
+node -v       # should print v22.x.x (or >= v20.x.x)
 npm -v
 git --version
 ```
@@ -112,7 +146,7 @@ Users log into `JNOS_WebBBS` with their real JNOS `/jnos/ftpusers` callsign and 
 
 ## 4. Creating a Dedicated Service User (Recommended)
 
-If you plan to run `JNOS_WebBBS` as a background `systemd` service in `/opt/JNOS_WebBBS`, create an unprivileged system user:
+If you plan to run `JNOS_WebBBS` as a background `systemd` service in `/opt/JNOS_WebBBS`, create an unprivileged system user (same command on both Debian and Fedora/CentOS):
 
 ```bash
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin jnosbbs
@@ -246,7 +280,7 @@ JNOS Web BBS listening on http://0.0.0.0:3100 -> JNOS 127.0.0.1:23 | Convers 127
 ```
 
 Now verify:
-1. Open `http://<your-jnos-host-ip>:3100` in a browser.
+1. Open `http://<your-jnos-host-ip>:3100` in a browser. *(If you are on Fedora/CentOS with `firewalld` enabled, open port `3100` in Section 9 first!)*
 2. Sign in with your JNOS `/jnos/ftpusers` callsign and password.
 3. Click **JNOS Protocol Log** in the top bar to confirm the broker ran `XM 0` and normalized the `Area: <area> (#N) >` prompt.
 4. Browse your private mailbox and public areas (`AF`/`AN`), read a message (try toggling **Headers: Compact (R)** / **Verbose R: (V)**), check **Node & Tools**, and test **Convers Chat** (if enabled).
@@ -263,13 +297,14 @@ Now verify:
    ```bash
    sudo chown -R jnosbbs:jnosbbs /opt/JNOS_WebBBS
    ```
+   *(On Fedora / CentOS / RHEL with SELinux enabled, restore standard file contexts just in case: `sudo restorecon -Rv /opt/JNOS_WebBBS`.)*
 
-2. Confirm where `node` is installed (`which node`, typically `/usr/bin/node`), then install and review the unit file:
+2. Confirm the path to your Node binary (`which node` — typically `/usr/bin/node`, or `/usr/bin/node-22` on some Fedora setups), then install and edit the unit file:
    ```bash
    sudo cp /opt/JNOS_WebBBS/deploy/jnos-web-bbs.service /etc/systemd/system/jnos-web-bbs.service
    sudo nano /etc/systemd/system/jnos-web-bbs.service
    ```
-   Verify `User=jnosbbs` (or your chosen user), `WorkingDirectory=/opt/JNOS_WebBBS`, and `ExecStart=/usr/bin/node /opt/JNOS_WebBBS/server.js`.
+   Uncomment `User=jnosbbs` and `Group=jnosbbs` (or set your chosen user) and verify `WorkingDirectory=/opt/JNOS_WebBBS` and `ExecStart=/usr/bin/node /opt/JNOS_WebBBS/server.js`.
 
 3. Enable and start the service:
    ```bash
@@ -285,17 +320,28 @@ Now verify:
 
 ---
 
-## 9. Firewall & Optional HTTPS Reverse Proxy (Nginx / Caddy)
+## 9. Firewall, SELinux & Optional HTTPS Reverse Proxy (Nginx / Caddy)
 
-### Option A: LAN-Only Access (No Reverse Proxy)
+### 9.1 LAN-Only Access (Direct Port `3100`, No Reverse Proxy)
 
-Keep `HOST=0.0.0.0` in `.env`. If `ufw` is active, restrict port `3100` to your local LAN subnet (example `192.168.1.0/24`):
+Keep `HOST=0.0.0.0` in `.env`. Allow port `3100` from your local LAN subnet (replace `192.168.1.0/24` with your LAN CIDR):
 
-```bash
-sudo ufw allow from 192.168.1.0/24 to any port 3100 proto tcp
-```
+- **Debian / Ubuntu (`ufw`):**
+  ```bash
+  sudo ufw allow from 192.168.1.0/24 to any port 3100 proto tcp
+  sudo ufw status
+  ```
 
-### Option B: Public / 44net HTTPS Access via Reverse Proxy (Recommended)
+- **Fedora / CentOS / Rocky / AlmaLinux / RHEL (`firewalld`):**
+  ```bash
+  # Restrict port 3100 to your LAN subnet:
+  sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="192.168.1.0/24" port protocol="tcp" port="3100" accept'
+  sudo firewall-cmd --reload
+  sudo firewall-cmd --list-all
+  ```
+  *(Or to allow port `3100` on the default zone without a CIDR filter: `sudo firewall-cmd --permanent --add-port=3100/tcp && sudo firewall-cmd --reload`.)*
+
+### 9.2 Public / 44net HTTPS Access via Reverse Proxy (Recommended)
 
 Because users enter their real JNOS `ftpusers` passwords, **always use HTTPS** if exposing `JNOS_WebBBS` beyond a trusted local LAN.
 
@@ -308,7 +354,24 @@ Because users enter their real JNOS `ftpusers` passwords, **always use HTTPS** i
    ```
    Then restart: `sudo systemctl restart jnos-web-bbs`.
 
-2. **Nginx example** (includes WebSocket upgrade headers required by `/convers`):
+2. **Open HTTP/HTTPS on the firewall (and allow SELinux proxy connect on Fedora/CentOS):**
+   - **Debian / Ubuntu (`ufw`):**
+     ```bash
+     sudo apt install -y nginx
+     sudo ufw allow 'Nginx Full'
+     ```
+   - **Fedora / CentOS / RHEL (`firewalld` + SELinux):**
+     ```bash
+     sudo dnf install -y nginx
+     sudo firewall-cmd --permanent --add-service=http
+     sudo firewall-cmd --permanent --add-service=https
+     sudo firewall-cmd --reload
+     # Required on SELinux-enforcing hosts so Nginx/Caddy can proxy to 127.0.0.1:3100:
+     sudo setsebool -P httpd_can_network_connect 1
+     sudo systemctl enable --now nginx
+     ```
+
+3. **Nginx server block** (`/etc/nginx/sites-available/jnos-web-bbs` on Debian, or `/etc/nginx/conf.d/jnos-web-bbs.conf` on Fedora/CentOS — includes WebSocket upgrade headers required by `/convers`):
    ```nginx
    server {
        listen 443 ssl http2;
@@ -330,8 +393,9 @@ Because users enter their real JNOS `ftpusers` passwords, **always use HTTPS** i
        }
    }
    ```
+   Test and reload Nginx: `sudo nginx -t && sudo systemctl reload nginx`.
 
-3. **Caddy example** (automatic HTTPS + WebSockets out of the box):
+4. **Caddy alternative** (automatic Let's Encrypt HTTPS + WebSockets out of the box):
    ```caddy
    bbs.example.org {
        reverse_proxy 127.0.0.1:3100
@@ -360,10 +424,11 @@ sudo systemctl restart jnos-web-bbs
 
 | Symptom | Likely Cause & Fix |
 |---|---|
-| **Cannot load webpage on port 3100 from another PC** | `HOST` in `.env` is still `127.0.0.1`. Change to `HOST=0.0.0.0` (for direct LAN access) and check `ufw status` / `ss -tlnp \| grep 3100`. |
+| **Cannot load webpage on port 3100 from another PC** | 1) `HOST` in `.env` is still `127.0.0.1` — change to `HOST=0.0.0.0` for direct LAN access and check `ss -tlnp \| grep 3100`.<br>2) Firewall is blocking port `3100` — check `sudo ufw status` (Debian) or `sudo firewall-cmd --list-all` (Fedora/CentOS). |
+| **Nginx returns `502 Bad Gateway` on Fedora/CentOS/RHEL** | SELinux is blocking Nginx from connecting to `127.0.0.1:3100`. Run `sudo setsebool -P httpd_can_network_connect 1`. |
 | **`Cannot connect to JNOS mailbox` on login** | Wrong `JNOS_HOST` or `JNOS_PORT` in `.env`, or `start telnet` is not active in JNOS. Test manually with `nc -vz <JNOS_HOST> <JNOS_PORT>` from the Linux host. |
 | **`Login incorrect` with a valid account** | Verify the callsign/password works via `telnet <JNOS_HOST> 23`. Check whether `ALLOWED_CALLSIGNS` in `.env` excludes the callsign. |
 | **HTTP 429 `Too many failed login attempts`** | Per-IP brute-force protection tripped (default: 5 failures / 15 min). Wait for the window to expire or restart `jnos-web-bbs`. |
-| **Login succeeds then immediately redirects back to `/login`** | Serving over plain HTTP with `AUTH_COOKIE_SECURE=true`, or behind HTTPS reverse proxy without `TRUST_PROXY=loopback` + `X-Forwarded-Proto: https`. |
+| **Login succeeds then immediately redirects back to `/login`** | Serving over plain HTTP with `AUTH_COOKIE_SECURE=true`, or behind an HTTPS reverse proxy without `TRUST_PROXY=loopback` + `X-Forwarded-Proto: https`. |
 | **Convers tab shows `Convers connection error`** | JNOS Convers daemon isn't running (`start convers` on port `3600`) or `JNOS_CONVERS_HOST` differs from `JNOS_HOST`. Set `JNOS_CONVERS_ENABLED=false` if you don't run Convers. |
 | **A JNOS command times out or parses oddly** | Click **JNOS Protocol Log** in the top header to inspect the exact `[TX]` / `[RX]` exchange with your JNOS 2.0r build. |
