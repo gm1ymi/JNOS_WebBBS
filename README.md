@@ -11,10 +11,12 @@ A standalone, zero-build HTML Web BBS frontend and local TCP protocol broker for
 
 ## Quick Start
 
+For a complete, step-by-step installation guide (installing Node.js 22 LTS, configuring JNOS `autoexec.nos`, setting up `systemd`, and optional Nginx/Caddy HTTPS), see **[INSTALL.md](INSTALL.md)**.
+
 ```bash
 npm install
 cp .env.example .env
-# Edit .env with your JNOS_HOST, JNOS_PORT, STATION_CALLSIGN, and SYSOP_CALLSIGNS
+# Edit .env with your HOST, JNOS_HOST, JNOS_PORT, STATION_CALLSIGN, and SYSOP_CALLSIGNS
 npm start
 ```
 

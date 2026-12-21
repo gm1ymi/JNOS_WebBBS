@@ -4,6 +4,9 @@ After=network.target
 
 [Service]
 Type=simple
+# Uncomment if you created the dedicated service user from INSTALL.md:
+# User=jnosbbs
+# Group=jnosbbs
 WorkingDirectory=/opt/JNOS_WebBBS
 ExecStart=/usr/bin/node /opt/JNOS_WebBBS/server.js
 Restart=on-failure
