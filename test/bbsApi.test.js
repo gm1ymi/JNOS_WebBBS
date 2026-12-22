@@ -110,10 +110,23 @@ test('BBS API full end-to-end mail, hold release, files, node tools, privilege i
         assert.equal(me.isSysop, true);
         assert.equal(me.allowRawTerminal, true);
 
-        // 3. List areas + messages + verbose read
+        // 3. List areas + full Scan (AN) + messages + verbose read
         const areas = await (await fetch(`${stack.baseUrl}/api/bbs/areas`, { headers: { Cookie: sysopCookie } })).json();
         assert.ok(areas.areas.some((a) => a.id === 'k1ymi'));
         assert.ok(areas.areas.some((a) => a.id === 'hold'));
+        // Even with real JNOS AN (names only), broker probes exact unread counts
+        assert.equal(areas.areas.find((a) => a.id === 'k1ymi').unread, 2);
+        assert.equal(areas.areas.find((a) => a.id === 'usa').unread, 1);
+
+        const scanned = await (
+            await fetch(`${stack.baseUrl}/api/bbs/areas?scan=1`, { headers: { Cookie: sysopCookie } })
+        ).json();
+        assert.equal(scanned.scanned, true);
+        assert.equal(scanned.currentArea, 'k1ymi');
+        assert.equal(scanned.areas.find((a) => a.id === 'usa').total, 2);
+        assert.equal(scanned.areas.find((a) => a.id === 'usa').unread, 1);
+        assert.equal(scanned.areas.find((a) => a.id === 'wx').total, 1);
+        assert.equal(scanned.areas.find((a) => a.id === 'wx').unread, 0);
 
         const msgs = await (
             await fetch(`${stack.baseUrl}/api/bbs/areas/k1ymi/messages`, { headers: { Cookie: sysopCookie } })

@@ -104,10 +104,11 @@ function createBbsApiRouter({ config, auth, broker }) {
         });
     });
 
-    // GET /api/bbs/areas — AF + AN combined area list
+    // GET /api/bbs/areas — AF + AN combined area list (use ?scan=1 to probe exact new counts for all areas)
     router.get('/areas', async (req, res) => {
         try {
-            const data = await req.jnosSession.listAreas();
+            const scan = req.query.scan === '1' || req.query.scan === 'true';
+            const data = await req.jnosSession.listAreas({ scan });
             res.json(data);
         } catch (err) {
             sendBrokerError(res, err);

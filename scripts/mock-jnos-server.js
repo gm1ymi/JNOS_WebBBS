@@ -294,17 +294,29 @@ function createMockJnosMailboxServer(options = {}) {
                 return;
             }
             if (cmdUpper === 'AN') {
-                let out = '';
-                const checkAreas = [state.user, ...data.areaMeta.map((a) => a.id)];
-                for (const id of checkAreas) {
-                    if (id === 'hold' && !state.userRec.sysop) continue;
-                    const list = data.areas[id] || [];
+                // Exact JNOS 2.0r listnewmail() format (mboxcmd.c:1076-1116):
+                // prints ONLY area names (no counts), wrapping after 6 columns
+                const withNew = [];
+                for (const meta of data.areaMeta) {
+                    if (meta.id === 'hold' && !state.userRec.sysop) continue;
+                    const list = data.areas[meta.id] || [];
                     const newCnt = list.filter((m) => !m.deleted && (m.status === 'N' || m.status === 'H')).length;
-                    if (newCnt > 0) {
-                        out += `${id}: ${list.length} messages -  ${newCnt} new.\r\n`;
-                    }
+                    if (newCnt > 0) withNew.push(meta.id);
                 }
-                socket.write(out || 'No new mail.\r\n');
+                if (withNew.length === 0) {
+                    socket.write('No new bulletins since last login\r\n');
+                } else {
+                    let out = `New mail in: ${withNew[0]}  `;
+                    let col = 2;
+                    for (let i = 1; i < withNew.length; i++) {
+                        out += `${withNew[i]}  `;
+                        if (col++ === 6) {
+                            out += '\r\n';
+                            col = 0;
+                        }
+                    }
+                    socket.write(out + '\r\n');
+                }
                 sendPrompt();
                 return;
             }

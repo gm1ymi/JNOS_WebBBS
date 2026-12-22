@@ -441,13 +441,23 @@ class JnosSession {
 
     // ==================== HIGH-LEVEL BBS OPERATIONS ====================
 
-    listAreas() {
+    /**
+     * Lists areas via `AF` + `AN`.
+     * Because JNOS 2.0r `AN` (`listnewmail()` in mboxcmd.c:1076-1116) prints only area names
+     * without numeric counts, we probe exact `total` and `new` counts via `A <area>`
+     * (which is read-only and does NOT advance `users.dat` / `.usr` `lastread` pointers):
+     *   - Default (`scan: false`): probes private mailbox, `hold`, current area, and areas flagged by `AN`.
+     *   - Full scan (`scan: true`, triggered by "Scan (AN)"): probes EVERY area in `AF` to get exact
+     *     new bulletin counts across the entire BBS, then restores the user's original area.
+     */
+    listAreas({ scan = false } = {}) {
         return this._enqueue(async () => {
+            const originalArea = this.currentArea;
             const af = await this._sendRawAndWaitPrompt('AF');
             const an = await this._sendRawAndWaitPrompt('AN');
             const parsed = parseAreaList(af.body, an.body, this.callsign);
 
-            // Ensure private mailbox is always first if present
+            // Ensure private mailbox is always first, then hold, then alphabetical
             parsed.areas.sort((a, b) => {
                 if (a.type === 'private' && b.type !== 'private') return -1;
                 if (b.type === 'private' && a.type !== 'private') return 1;
@@ -456,9 +466,58 @@ class JnosSession {
                 return a.id.localeCompare(b.id);
             });
 
-            this._logProto('RX', `Loaded ${parsed.areas.length} areas (current: ${this.currentArea})`);
+            // Determine which areas to probe for exact JNOS `nmsgs` / `newmsgs` counts
+            const toProbe = parsed.areas.filter(
+                (a) =>
+                    scan ||
+                    a.type === 'private' ||
+                    a.type === 'hold' ||
+                    a.id === originalArea ||
+                    a.flaggedNew
+            );
+
+            let scannedCount = 0;
+            for (const area of toProbe) {
+                const safeArea = sanitizeSingleLineArg(area.id, {
+                    maxLength: 32,
+                    pattern: /^[A-Za-z0-9._/-]+$/
+                });
+                if (!safeArea) continue;
+                try {
+                    const res = await this._sendRawAndWaitPrompt(`A ${safeArea.toLowerCase()}`);
+                    const summary = parseAreaSummary(res.body);
+                    if (!summary.error) {
+                        area.total = summary.total;
+                        area.unread = summary.unread;
+                        area.flaggedNew = summary.unread > 0;
+                        scannedCount++;
+                    }
+                } catch {
+                    // Skip unreadable/restricted area without failing the full area list
+                }
+            }
+
+            // Restore the user's previously active area so subsequent commands stay consistent
+            if (originalArea && this.currentArea !== originalArea) {
+                const safeOrig = sanitizeSingleLineArg(originalArea, {
+                    maxLength: 32,
+                    pattern: /^[A-Za-z0-9._/-]+$/
+                });
+                if (safeOrig) {
+                    await this._sendRawAndWaitPrompt(`A ${safeOrig.toLowerCase()}`).catch(() => {});
+                }
+            }
+
+            const totalNew = parsed.areas.reduce((sum, a) => sum + (a.unread || 0), 0);
+            this._logProto(
+                'RX',
+                `Loaded ${parsed.areas.length} areas (probed ${scannedCount}, ${totalNew} new, active: ${this.currentArea})`
+            );
             return {
                 currentArea: this.currentArea,
+                scanned: Boolean(scan),
+                scannedCount,
+                totalNew,
                 areas: parsed.areas
             };
         });

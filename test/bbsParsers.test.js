@@ -54,6 +54,37 @@ test('parseAreaList merges AF descriptions with AN unread counts', () => {
     assert.equal(wx.unread, 0);
 });
 
+test('parseAreaList parses real JNOS 2.0r multi-line AN output (area names without counts)', () => {
+    const af = [
+        'Current message area is: k1ymi',
+        '',
+        'Available areas are:',
+        '',
+        'k1ymi       Your private mail area',
+        'usa         US General Bulletins',
+        'wx          Weather & Space Weather',
+        'packet      AX.25 Tech',
+        'amsat       Satellites',
+        'all         All Bulletins',
+        'tech        Tech Talk',
+        'ares        EmComm'
+    ].join('\n');
+
+    const an = [
+        'New mail in: usa  wx  packet  amsat  all  ',
+        'tech  ares  '
+    ].join('\n');
+
+    const parsed = parseAreaList(af, an, 'K1YMI');
+    for (const id of ['usa', 'wx', 'packet', 'amsat', 'all', 'tech', 'ares']) {
+        const area = parsed.areas.find((a) => a.id === id);
+        assert.ok(area, `expected area ${id}`);
+        assert.equal(area.flaggedNew, true, `expected ${id} flaggedNew`);
+    }
+    const priv = parsed.areas.find((a) => a.id === 'k1ymi');
+    assert.equal(priv.flaggedNew, false);
+});
+
 test('parseMessageList parses exact bmutil.c:409-413 fixed-column rows', () => {
     const output = [
         'Mail area: k1ymi',

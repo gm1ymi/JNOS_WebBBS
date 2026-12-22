@@ -96,59 +96,98 @@ function sanitizeMessageBody(body) {
 }
 
 /**
- * Parses `AN` (Area New) output into a Map<lowercaseAreaId, { total, unread }>.
- * Supports common JNOS 2.0r `listnewmail` formats:
- *   - "k1ymi     12 messages -  2 new"
- *   - "usa: 14 messages - 1 new."
- *   - "Area usa has 3 new messages"
+ * Parses `AN` (Area New) output into a Map<lowercaseAreaId, { total, unread, flaggedNew }>.
+ * Supports real JNOS 2.0r `listnewmail()` format (mboxcmd.c:1076-1116):
+ *   - "New mail in: usa  wx  packet  \namsat  tech  "
+ *   - "No new bulletins since last login"
+ * As well as explicit count formats:
+ *   - "usa: 14 messages -  1 new."
  *   - "New mail in: k1ymi (2), hold (1)"
- *   - Plain area names listed one per line or whitespace-separated
+ *   - "Area usa has 3 new messages"
  */
 function parseAreaNew(anText) {
     const counts = new Map();
     if (!anText) return counts;
 
     const lines = String(anText).replace(/\r\n/g, '\n').split('\n');
+    let inNewMailContinuation = false;
+
     for (const rawLine of lines) {
         const line = rawLine.trim();
-        if (!line) continue;
-        if (/^(?:no new|checking|areas with new|current message)/i.test(line)) continue;
+        if (!line) {
+            inNewMailContinuation = false;
+            continue;
+        }
+        if (/^(?:no new|checking|areas with new|current message)/i.test(line)) {
+            inNewMailContinuation = false;
+            continue;
+        }
 
-        // Format: "New mail in: k1ymi (2), hold (1)"
+        // Format: "New mail in: usa  wx  packet" (real JNOS 2.0r mboxcmd.c:1098)
+        // or "New mail in: k1ymi (2), hold (1)"
         const inlineMatch = /^New mail in:\s*(.+)$/i.exec(line);
         if (inlineMatch) {
-            for (const part of inlineMatch[1].split(',')) {
-                const pm = /^([A-Za-z0-9._-]+)\s*\((\d+)\)/.exec(part.trim());
-                if (pm) {
-                    counts.set(pm[1].toLowerCase(), { total: null, unread: parseInt(pm[2], 10) });
+            const rest = inlineMatch[1].trim();
+            if (/\(\d+\)/.test(rest)) {
+                inNewMailContinuation = false;
+                for (const part of rest.split(',')) {
+                    const pm = /^([A-Za-z0-9._/-]+)\s*\((\d+)\)/.exec(part.trim());
+                    if (pm) {
+                        const unread = parseInt(pm[2], 10);
+                        counts.set(pm[1].toLowerCase(), { total: null, unread, flaggedNew: unread > 0 });
+                    }
+                }
+            } else {
+                inNewMailContinuation = true;
+                for (const tok of rest.split(/[\s,]+/).filter(Boolean)) {
+                    if (/^[A-Za-z0-9._/-]+$/.test(tok)) {
+                        counts.set(tok.toLowerCase(), { total: null, unread: 1, flaggedNew: true });
+                    }
                 }
             }
             continue;
         }
 
+        // Wrapped continuation lines after "New mail in: ..." (mboxcmd.c:1103 wraps every 6 cols)
+        if (inNewMailContinuation) {
+            const tokens = line.split(/[\s,]+/).filter(Boolean);
+            if (tokens.length > 0 && tokens.every((t) => /^[A-Za-z0-9._/-]+$/.test(t))) {
+                for (const tok of tokens) {
+                    counts.set(tok.toLowerCase(), { total: null, unread: 1, flaggedNew: true });
+                }
+                continue;
+            }
+            inNewMailContinuation = false;
+        }
+
         // Format: "usa: 14 messages -  1 new." or "usa   14 messages - 1 new"
-        let m = /^([A-Za-z0-9._-]+)\s*:?\s+(\d+)\s+messages?\s*[-–]\s*(\d+)\s+new/i.exec(line);
+        let m = /^([A-Za-z0-9._/-]+)\s*:?\s+(\d+)\s+messages?\s*[-–]\s*(\d+)\s+new/i.exec(line);
         if (m) {
+            const unread = parseInt(m[3], 10);
             counts.set(m[1].toLowerCase(), {
                 total: parseInt(m[2], 10),
-                unread: parseInt(m[3], 10)
+                unread,
+                flaggedNew: unread > 0
             });
             continue;
         }
 
         // Format: "Area usa has 3 new message(s)" or "usa  3 new"
-        m = /^(?:Area\s+)?([A-Za-z0-9._-]+)\s+(?:has\s+)?(\d+)\s+new/i.exec(line);
+        m = /^(?:Area\s+)?([A-Za-z0-9._/-]+)\s+(?:has\s+)?(\d+)\s+new/i.exec(line);
         if (m) {
-            counts.set(m[1].toLowerCase(), { total: null, unread: parseInt(m[2], 10) });
+            const unread = parseInt(m[2], 10);
+            counts.set(m[1].toLowerCase(), { total: null, unread, flaggedNew: unread > 0 });
             continue;
         }
 
         // Format: "usa  14  3" (area, total, new columns)
-        m = /^([A-Za-z0-9._-]+)\s+(\d+)\s+(\d+)$/.exec(line);
+        m = /^([A-Za-z0-9._/-]+)\s+(\d+)\s+(\d+)$/.exec(line);
         if (m) {
+            const unread = parseInt(m[3], 10);
             counts.set(m[1].toLowerCase(), {
                 total: parseInt(m[2], 10),
-                unread: parseInt(m[3], 10)
+                unread,
+                flaggedNew: unread > 0
             });
         }
     }
@@ -206,7 +245,7 @@ function parseAreaList(afText, anText = '', userCallsign = '') {
             const desc = (m[2] || '').trim();
             const isPrivate = (userLower && id === userLower) || /your private mail area/i.test(desc);
             const isHold = id === 'hold';
-            const stats = newCounts.get(id) || { total: null, unread: 0 };
+            const stats = newCounts.get(id) || { total: null, unread: 0, flaggedNew: false };
 
             areas.push({
                 id,
@@ -214,7 +253,8 @@ function parseAreaList(afText, anText = '', userCallsign = '') {
                 type: isPrivate ? 'private' : isHold ? 'hold' : 'public',
                 description: desc || (isPrivate ? 'Your private mail area' : ''),
                 unread: stats.unread || 0,
-                total: stats.total
+                total: stats.total,
+                flaggedNew: Boolean(stats.flaggedNew)
             });
         }
     }
@@ -231,7 +271,8 @@ function parseAreaList(afText, anText = '', userCallsign = '') {
                 type: isPrivate ? 'private' : isHold ? 'hold' : 'public',
                 description: isPrivate ? 'Your private mail area' : isHold ? 'Held messages' : '',
                 unread: stats.unread || 0,
-                total: stats.total
+                total: stats.total,
+                flaggedNew: Boolean(stats.flaggedNew)
             });
         }
     }
@@ -247,6 +288,7 @@ function parseAreaList(afText, anText = '', userCallsign = '') {
  * Matches mboxmail.c:593-610:
  *   "You have 4 messages -  2 new."
  *   "usa: 14 messages -  1 new."
+ *   "usa: 1 message  -  1 new."
  *   "amsat: 0 messages."
  *   "You have 0 messages."
  */
@@ -260,10 +302,23 @@ function parseAreaSummary(text) {
         return out;
     }
 
-    const m = /(\d+)\s+messages?\s*(?:-\s*(\d+)\s+new)?/i.exec(text);
-    if (m) {
-        out.total = parseInt(m[1], 10);
-        out.unread = m[2] !== undefined ? parseInt(m[2], 10) : 0;
+    // Scan from the bottom up so any `.doc` area intro text printed before the summary is ignored
+    const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        const m = /^(?:You have|[A-Za-z0-9._/-]+:)\s+(\d+)\s+messages?\s*(?:-\s*(\d+)\s+new)?\.?$/i.exec(line);
+        if (m) {
+            out.total = parseInt(m[1], 10);
+            out.unread = m[2] !== undefined ? parseInt(m[2], 10) : 0;
+            return out;
+        }
+    }
+
+    const fallback = /(\d+)\s+messages?\s*(?:-\s*(\d+)\s+new)?/i.exec(text);
+    if (fallback) {
+        out.total = parseInt(fallback[1], 10);
+        out.unread = fallback[2] !== undefined ? parseInt(fallback[2], 10) : 0;
     }
     return out;
 }

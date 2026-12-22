@@ -73,7 +73,11 @@ window.JnosMailView = (function () {
             const btn = document.createElement('button');
             const isActive = area.id === state.activeArea;
             btn.className = `area-btn${isActive ? ' active' : ''}`;
-            btn.title = area.description || area.id;
+            const countTooltip =
+                area.total !== null && area.total !== undefined
+                    ? `${area.unread} new / ${area.total} total`
+                    : `${area.unread} new`;
+            btn.title = area.description ? `${area.description} (${countTooltip})` : countTooltip;
 
             const nameSpan = document.createElement('span');
             nameSpan.className = 'truncate';
@@ -83,11 +87,8 @@ window.JnosMailView = (function () {
             const hasNew = area.unread > 0;
             const isHold = area.type === 'hold';
             countSpan.className = `area-count${isHold && hasNew ? ' has-hold' : hasNew ? ' has-new' : ''}`;
-            countSpan.textContent = hasNew
-                ? String(area.unread)
-                : area.total !== null && area.total !== undefined
-                  ? String(area.total)
-                  : '0';
+            countSpan.textContent = String(area.unread || 0);
+            countSpan.title = countTooltip;
 
             btn.appendChild(nameSpan);
             btn.appendChild(countSpan);
@@ -243,9 +244,10 @@ window.JnosMailView = (function () {
         if (inlineKill) inlineKill.addEventListener('click', () => handleHoldAction('kill'));
     }
 
-    async function loadAreas({ autoSelect = false } = {}) {
+    async function loadAreas({ autoSelect = false, scan = false } = {}) {
         try {
-            const data = await apiFetch('/api/bbs/areas');
+            const url = scan ? '/api/bbs/areas?scan=1' : '/api/bbs/areas';
+            const data = await apiFetch(url);
             state.areas = data.areas || [];
             if (!state.activeArea || autoSelect) {
                 state.activeArea = data.currentArea || (state.areas[0] ? state.areas[0].id : '');
@@ -254,8 +256,10 @@ window.JnosMailView = (function () {
             if (autoSelect && state.activeArea) {
                 await selectArea(state.activeArea);
             }
+            return data;
         } catch (err) {
             showToast(err.message, { error: true });
+            return null;
         }
     }
 
@@ -408,10 +412,23 @@ window.JnosMailView = (function () {
             btn.addEventListener('click', () => setMobilePane(btn.dataset.pane));
         });
 
-        // Area scan (AF + AN)
-        document.getElementById('btn-scan-new').addEventListener('click', async () => {
-            await loadAreas();
-            showToast('Scanned all areas via JNOS AF / AN');
+        // Area scan (AF + AN + exact per-area new counts)
+        const scanBtn = document.getElementById('btn-scan-new');
+        scanBtn.addEventListener('click', async () => {
+            scanBtn.disabled = true;
+            scanBtn.textContent = 'Scanning...';
+            try {
+                const data = await loadAreas({ scan: true });
+                if (data) {
+                    const totalNew = data.totalNew || 0;
+                    showToast(
+                        `Scanned ${data.scannedCount || data.areas.length} areas — ${totalNew} new message${totalNew === 1 ? '' : 's'}`
+                    );
+                }
+            } finally {
+                scanBtn.disabled = false;
+                scanBtn.textContent = 'Scan (AN)';
+            }
         });
 
         // Filters
